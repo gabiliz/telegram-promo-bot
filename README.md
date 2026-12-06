@@ -12,6 +12,8 @@
 ![Oracle Cloud](https://img.shields.io/badge/deploy-Oracle%20Cloud%20Free%20Tier-F80000?logo=oracle&logoColor=white)
 [![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
+🇧🇷 **Português** · 🇺🇸 [English](README.en.md)
+
 <img src="docs/images/notification.png" alt="Exemplo: cadastrando uma keyword e recebendo a notificação de uma promoção" width="520">
 
 </div>
