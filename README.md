@@ -1,84 +1,109 @@
-# Telegram Promo Bot
+<div align="center">
 
-Bot de monitoramento de promoções no Telegram. Escuta grupos via MTProto (Telethon),
-filtra por keywords e preço, e envia notificações no seu chat pessoal via Bot API.
+# 🛒 Telegram Promo Bot
 
-## Arquitetura resumida
+**Lê os grupos de promoção do Telegram por você e só avisa quando aparece o que você quer, abaixo do preço que você definiu.**
 
-```
-Grupos → Telethon listener → Processor (preço + normalização)
-       → FilterEngine (keywords + preço + dedup) → Notifier → você
-```
+[![CI/CD](https://github.com/gabiliz/telegram-promo-bot/actions/workflows/ci.yml/badge.svg)](https://github.com/gabiliz/telegram-promo-bot/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.11+-3776AB?logo=python&logoColor=white)
+![Telethon](https://img.shields.io/badge/Telethon-MTProto-26A5E4?logo=telegram&logoColor=white)
+![SQLite](https://img.shields.io/badge/SQLite-async-003B57?logo=sqlite&logoColor=white)
+![Tests](https://img.shields.io/badge/testes-40%20passando-brightgreen?logo=pytest&logoColor=white)
+![Oracle Cloud](https://img.shields.io/badge/deploy-Oracle%20Cloud%20Free%20Tier-F80000?logo=oracle&logoColor=white)
+[![License: MIT](https://img.shields.io/badge/license-MIT-yellow.svg)](LICENSE)
 
-Comandos `/add /remove /list /price /addgroup /removegroup /listgroups /quiet /history /stats /status` são recebidos por long polling na Bot API.
+<img src="docs/images/notification.png" alt="Exemplo: cadastrando uma keyword e recebendo a notificação de uma promoção" width="520">
 
----
-
-## Pré-requisitos
-
-- Python 3.11+
-- Conta no Telegram
-- Bot criado no [@BotFather](https://t.me/BotFather) (gera o `BOT_TOKEN`)
-- Credenciais MTProto obtidas em [my.telegram.org](https://my.telegram.org) (`API_ID`, `API_HASH`)
-- Seu chat_id pessoal (envie qualquer mensagem para [@userinfobot](https://t.me/userinfobot))
+</div>
 
 ---
 
-## Instalação
+## 💡 Por que esse projeto existe
 
-```bash
-git clone <url>
-cd telegram-promo-bot
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
-```
+Grupos de promoção no Telegram são ótimos, mas despejam **centenas de mensagens por dia**.
+Silenciar o grupo faz você perder a oferta; deixar ativo vira ruído o dia inteiro.
 
-Para desenvolvimento e testes:
+Este bot fica de olho nos grupos por você, filtra cada mensagem pelas **palavras-chave**
+e pelo **preço máximo** que você escolheu e manda só o que interessa direto no seu chat,
+já com o **preço detectado** e o **cupom** destacados.
 
-```bash
-pip install -r requirements-dev.txt
-```
+## ✨ Funcionalidades
 
----
+- 🔎 **Filtro por keyword** com preço máximo individual (`/add monitor gamer 1000`)
+- 💰 **Extração de preço em formato brasileiro** (`R$ 1.299,99`, `R$800`), escolhendo o menor valor como preço promocional
+- 🎟️ **Detecção de cupons** (`` `CODIGO` ``, `cupom:`, `código:`)
+- 🔁 **Sem duplicatas**: cada mensagem é notificada uma única vez
+- 📡 **Grupos gerenciados em tempo real** por comando (`/addgroup`, `/removegroup`), sem reiniciar o bot
+- 🌙 **Horário silencioso** (inclusive atravessando a meia-noite) sem perder as promoções do período
+- 📊 **Histórico e estatísticas**: últimas promoções, top keywords e top grupos
+- 🔒 **Uso pessoal**: só responde ao dono do bot (`OWNER_CHAT_ID`)
 
-## Configuração
+## 🧠 Destaques técnicos
 
-Copie o template e edite:
-
-```bash
-cp .env.example .env
-```
-
-### Como obter cada variável
-
-| Variável | Como obter |
+| | |
 |---|---|
-| `TELEGRAM_API_ID` | [my.telegram.org](https://my.telegram.org) → API development tools |
-| `TELEGRAM_API_HASH` | Mesma página acima (32 caracteres hex) |
-| `BOT_TOKEN` | [@BotFather](https://t.me/BotFather) → `/newbot` |
-| `OWNER_CHAT_ID` | [@userinfobot](https://t.me/userinfobot) → ele responde com seu ID |
-| `MONITORED_GROUPS` | *(opcional)* IDs/usernames separados por vírgula. Migrados para a lista do bot apenas na primeira execução (quando a lista no banco está vazia); depois gerencie tudo via `/addgroup`/`/removegroup` |
-| `DEFAULT_MAX_PRICE` | Preço máximo padrão. `0` desativa o filtro global |
-| `DATABASE_PATH` | Caminho do SQLite (default `promo_bot.db`) |
-| `SESSION_NAME` | Nome do arquivo de sessão do Telethon |
+| **Duas APIs do Telegram** | Bots só recebem mensagens de grupos em que foram adicionados, e você não controla os grupos de promoção. Por isso o bot usa **MTProto (Telethon)** para *ler* os grupos com a sua conta e a **Bot API** para *notificar* e *receber comandos*. |
+| **100% assíncrono** | Listener MTProto, long polling da Bot API (`httpx`) e banco (`aiosqlite`) rodando no mesmo event loop `asyncio`. |
+| **Pipeline desacoplado** | `Processor` → `FilterEngine` → `Notifier`, com responsabilidades isoladas e testáveis. |
+| **Configuração tipada** | `pydantic-settings` valida as variáveis de ambiente na inicialização. |
+| **Testes automatizados** | 40 testes com `pytest` + `pytest-asyncio` cobrindo extração de preço, filtros e repositório. |
+| **CI/CD** | GitHub Actions roda os testes a cada push/PR e, se passarem, faz deploy via SSH na VM. |
+| **Custo zero** | Roda 24/7 na **Oracle Cloud Always Free** como serviço `systemd` com restart automático. |
 
-⚠️ **Importante:** sua conta Telegram precisa já ser membro dos grupos monitorados.
+## 🏗️ Arquitetura
+
+```mermaid
+flowchart LR
+    G[📢 Grupos de promoção] -->|MTProto| L[Telethon listener]
+    L --> P[Processor<br/>preço + cupom]
+    P --> F[FilterEngine<br/>keywords + preço + dedup]
+    F --> N[Notifier]
+    N -->|Bot API| U[📱 Você]
+    U -->|/add /price /quiet ...| C[Commands<br/>long polling]
+    C <--> DB[(SQLite)]
+    F <--> DB
+```
+
+<details>
+<summary><b>Estrutura de pastas</b></summary>
+
+```
+telegram-promo-bot/
+├── src/
+│   ├── client.py          # listener MTProto
+│   ├── bot.py             # long polling Bot API
+│   ├── processor.py       # normalização + extração de preço e cupom
+│   ├── filter_engine.py   # keywords + preço + dedup
+│   ├── repository.py      # SQLite async
+│   ├── notifier.py        # envio formatado
+│   ├── commands.py        # handlers dos comandos
+│   └── models.py          # dataclasses tipadas
+├── tests/
+├── main.py
+├── config.py
+└── .env.example
+```
+
+</details>
 
 ---
 
-## Primeira execução
+## 🚀 Quick start
+
+**Pré-requisitos:** Python 3.11+, uma conta no Telegram e um bot criado no [@BotFather](https://t.me/BotFather).
 
 ```bash
+git clone https://github.com/gabiliz/telegram-promo-bot.git
+cd telegram-promo-bot
+python3 -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env   # preencha com suas credenciais (veja abaixo)
 python main.py
 ```
 
-Na primeira vez o Telethon pedirá no terminal o seu número de telefone e o código de
-verificação enviado pelo Telegram. Após autenticar, ele cria um arquivo
-`<SESSION_NAME>.session` que será reutilizado nas próximas execuções (não commite esse
-arquivo).
-
-Você verá no log:
+Na primeira execução o Telethon pede seu número de telefone e o código de verificação do
+Telegram. Depois disso ele cria um arquivo `<SESSION_NAME>.session`, reutilizado nas próximas
+execuções (**não commite esse arquivo**).
 
 ```
 Banco de dados inicializado em promo_bot.db
@@ -87,138 +112,86 @@ Monitorando grupo: promosdobrasil
 Bot iniciado. Aguardando promoções...
 ```
 
-Encerre com `Ctrl+C` — o shutdown é gracioso.
+> ⚠️ Sua conta do Telegram precisa já ser membro dos grupos monitorados.
+
+<details>
+<summary><b>⚙️ Variáveis de ambiente</b></summary>
+
+| Nome | Obrigatório | Default | Como obter / descrição |
+|---|:---:|---|---|
+| `TELEGRAM_API_ID` | ✅ | — | [my.telegram.org](https://my.telegram.org) → API development tools |
+| `TELEGRAM_API_HASH` | ✅ | — | Mesma página acima (32 caracteres hex) |
+| `BOT_TOKEN` | ✅ | — | [@BotFather](https://t.me/BotFather) → `/newbot` |
+| `OWNER_CHAT_ID` | ✅ | — | Seu chat_id pessoal: envie qualquer mensagem para [@userinfobot](https://t.me/userinfobot) |
+| `MONITORED_GROUPS` | ❌ | `""` | IDs/usernames separados por vírgula. Migrados para a lista do bot só na primeira execução (quando a lista no banco está vazia); depois use `/addgroup` e `/removegroup` |
+| `DEFAULT_MAX_PRICE` | ❌ | `0.0` | Preço máximo global (`0` desativa) |
+| `DATABASE_PATH` | ❌ | `promo_bot.db` | Caminho do SQLite |
+| `SESSION_NAME` | ❌ | `promo_bot_session` | Nome do arquivo `.session` do Telethon |
+
+</details>
 
 ---
 
-## Comandos
+## 💬 Comandos
 
-Envie mensagens diretamente ao **seu bot** (não nos grupos monitorados).
-Apenas o `OWNER_CHAT_ID` é respondido — qualquer outro remetente é ignorado.
+Envie os comandos diretamente para o **seu bot** (não nos grupos monitorados).
+Só o `OWNER_CHAT_ID` é respondido; qualquer outro remetente é ignorado.
 
-### `/add <keyword> [preço_máximo]`
+| Comando | O que faz | Exemplo |
+|---|---|---|
+| `/add <keyword> [preço]` | Adiciona keyword; o último token vira preço máximo se for numérico | `/add monitor gamer 2000` |
+| `/remove <keyword>` | Remove uma keyword | `/remove monitor gamer` |
+| `/list` | Lista keywords e seus filtros de preço | `/list` |
+| `/price <keyword> <valor>` | Atualiza o preço máximo (`0` remove o filtro) | `/price monitor 1200` |
+| `/addgroup <username\|id>` | Passa a monitorar um grupo (validado via Telethon) | `/addgroup -1001234567890` |
+| `/removegroup <username\|id>` | Para de monitorar um grupo | `/removegroup cupomnarede` |
+| `/listgroups` | Lista os grupos monitorados | `/listgroups` |
+| `/quiet <HH:MM HH:MM \| off>` | Horário silencioso (fuso de Brasília); sem argumentos mostra a configuração | `/quiet 23:00 07:00` |
+| `/history [n]` | Últimas `n` promoções notificadas (padrão 5, máx. 20) | `/history 10` |
+| `/stats` | Totais processados/notificados, notificações de hoje, top keywords e top grupos | `/stats` |
+| `/status` | Grupos monitorados, nº de keywords, preço padrão e uptime | `/status` |
 
-Adiciona uma keyword. O último token vira preço se for numérico.
+<details>
+<summary><b>🔍 Como funciona o filtro de preço</b></summary>
 
-```
-/add monitor             → sem filtro de preço
-/add monitor 1500        → keyword "monitor", até R$ 1.500,00
-/add monitor gamer 2000  → keyword "monitor gamer", até R$ 2.000,00
-```
-
-### `/remove <keyword>`
-
-```
-/remove monitor gamer
-```
-
-### `/list`
-
-Lista todas as keywords com seus filtros de preço.
-
-### `/price <keyword> <valor>`
-
-Atualiza ou remove o filtro de preço (`0` remove).
-
-```
-/price monitor 1200   → define R$ 1.200
-/price monitor 0      → remove o filtro
-```
-
-### `/addgroup <username_ou_id>` e `/removegroup <username_ou_id>`
-
-Adiciona ou remove grupos monitorados em tempo real, sem editar o `.env` nem
-reiniciar o processo. O grupo é validado via Telethon antes de ser salvo.
-
-```
-/addgroup Fraguas84Oficial
-/addgroup -1001234567890
-/removegroup cupomnarede
-```
-
-### `/listgroups`
-
-Lista todos os grupos monitorados. A lista é gerenciada pelo bot e persistida no
-banco — use `/addgroup` e `/removegroup` para mantê-la.
-
-### `/quiet <HH:MM HH:MM | off>`
-
-Configura o horário silencioso (fuso de Brasília). Durante o período, nenhuma
-notificação é enviada (a mensagem não é marcada como vista, então pode notificar
-depois do período). Suporta intervalos que atravessam a meia-noite.
-
-```
-/quiet 23:00 07:00   → ativa das 23h às 7h
-/quiet off           → desativa
-/quiet               → mostra a configuração atual
-```
-
-### `/history [n]`
-
-Mostra as últimas `n` promoções notificadas (padrão 5, máximo 20), com grupo,
-keywords, preço e cupom.
-
-### `/stats`
-
-Exibe totais de mensagens processadas/notificadas, notificações de hoje e os
-rankings de top keywords e top grupos.
-
-### `/status`
-
-Mostra o total de grupos monitorados, número de keywords, preço padrão e uptime.
-
----
-
-## Como funciona o filtro de preço
-
-1. O processor tenta extrair um preço da mensagem (formato `R$ 1.299,99`, `R$800`, etc.).
-   Quando há múltiplos preços, o **menor** vence (preço promocional).
+1. O processor tenta extrair um preço da mensagem (`R$ 1.299,99`, `R$800` etc.).
+   Quando há vários preços, o **menor** vence (preço promocional).
 2. Se a keyword tem `max_price`, a mensagem precisa ter preço extraído **e** `<= max_price`.
-3. Se a keyword não tem `max_price` mas há `DEFAULT_MAX_PRICE > 0`, ele é usado.
+3. Se a keyword não tem `max_price` mas `DEFAULT_MAX_PRICE > 0`, o valor global é usado.
 4. Caso contrário, a keyword passa sem filtro de preço.
-5. Cada `(message_id, group_id)` é marcado como visto após o primeiro match — sem duplicatas.
+5. Cada `(message_id, group_id)` é marcado como visto após o primeiro match, então não há duplicatas.
+6. Durante o horário silencioso nada é enviado, e a mensagem **não** é marcada como vista.
 
-O processor também extrai cupons (entre crases `` `CODIGO` `` ou após palavras-chave como
-`cupom:`/`código:`), que aparecem na notificação como `🎟️ Cupom: CODIGO`.
+Cupons entre crases (`` `CODIGO` ``) ou após palavras como `cupom:`/`código:` aparecem na
+notificação como `🎟️ Cupom: CODIGO`.
+
+</details>
 
 ---
 
-## Testes
+## 🧪 Testes
 
 ```bash
+pip install -r requirements-dev.txt
 pytest tests/ -v
 ```
 
 ---
 
-## Variáveis de ambiente
+## ☁️ Deploy
 
-| Nome | Obrigatório | Default | Descrição |
-|---|---|---|---|
-| `TELEGRAM_API_ID` | ✅ | — | API ID do my.telegram.org |
-| `TELEGRAM_API_HASH` | ✅ | — | API hash (32 chars) |
-| `BOT_TOKEN` | ✅ | — | Token do @BotFather |
-| `OWNER_CHAT_ID` | ✅ | — | Seu chat_id pessoal |
-| `MONITORED_GROUPS` | ❌ | `""` | CSV de IDs/usernames, migrados para a lista do bot só na primeira execução |
-| `DEFAULT_MAX_PRICE` | ❌ | `0.0` | Preço máximo global (0 desativa) |
-| `DATABASE_PATH` | ❌ | `promo_bot.db` | Caminho do SQLite |
-| `SESSION_NAME` | ❌ | `promo_bot_session` | Nome do `.session` |
-
----
-
-## Deploy gratuito (Oracle Cloud Free Tier)
-
-Resumo do passo a passo para subir 24/7:
+<details>
+<summary><b>Rodando 24/7 de graça na Oracle Cloud (Always Free)</b></summary>
 
 1. Crie uma conta em [oracle.com/cloud/free](https://www.oracle.com/cloud/free/).
 2. Provisione uma instância **VM.Standard.A1.Flex** (ARM, Always Free): Ubuntu 22.04,
    1 OCPU, 6 GB RAM.
 3. Abra a porta SSH (default) e gere/baixe o par de chaves.
-4. SSH na VM:
+4. Na VM:
    ```bash
    ssh ubuntu@<ip>
    sudo apt update && sudo apt install -y python3.11 python3.11-venv git
-   git clone <seu-repo>
+   git clone https://github.com/gabiliz/telegram-promo-bot.git
    cd telegram-promo-bot
    python3.11 -m venv .venv
    source .venv/bin/activate
@@ -251,46 +224,36 @@ Resumo do passo a passo para subir 24/7:
    journalctl -u promo-bot -f
    ```
 
-Pronto — o bot vai reiniciar automaticamente e roda 24/7 sem custo.
+</details>
 
----
+<details>
+<summary><b>Deploy contínuo com GitHub Actions</b></summary>
 
-## Deploy contínuo (GitHub Actions)
+O workflow [`.github/workflows/ci.yml`](.github/workflows/ci.yml) roda os testes em todo
+push e pull request. Em push na `main` (ignorando mudanças só de documentação), se os testes
+passarem, ele conecta na VM via SSH, faz `git pull`, instala dependências, roda os testes de
+novo no ambiente real e reinicia o serviço `promo-bot`.
 
-O workflow `.github/workflows/deploy.yml` faz deploy automático na VM a cada push na
-branch `main`: conecta via SSH, dá `git pull`, instala dependências, roda os testes e
-reinicia o serviço `promo-bot`.
-
-Para funcionar, configure os **secrets** do repositório em
-`Settings → Secrets and variables → Actions`:
+Configure os **secrets** em `Settings → Secrets and variables → Actions`:
 
 | Secret | Descrição |
 |---|---|
 | `SSH_HOST` | IP público da VM |
 | `SSH_USER` | Usuário SSH (ex.: `ubuntu`) |
-| `SSH_PRIVATE_KEY` | Chave privada SSH correspondente à chave autorizada na VM |
+| `SSH_PRIVATE_KEY` | Chave privada correspondente à chave autorizada na VM |
 
-Pré-requisitos na VM: o repositório já clonado em `~/telegram-promo-bot`, o virtualenv
-em `.venv`, o `.env` e o `.session` criados, e o serviço systemd `promo-bot` ativo.
-O usuário SSH precisa de `sudo` sem senha para `systemctl restart promo-bot`.
+Pré-requisitos na VM: repositório clonado em `~/telegram-promo-bot`, virtualenv em `.venv`,
+`.env` e `.session` criados e serviço `promo-bot` ativo. O usuário SSH precisa de `sudo` sem
+senha para `systemctl restart promo-bot`.
+
+</details>
 
 ---
 
-## Estrutura
+## 📄 Licença
 
-```
-telegram-promo-bot/
-├── src/
-│   ├── client.py          # listener MTProto
-│   ├── bot.py             # long polling Bot API
-│   ├── processor.py       # normalização + extração de preço
-│   ├── filter_engine.py   # keywords + preço + dedup
-│   ├── repository.py      # SQLite async
-│   ├── notifier.py        # envio formatado
-│   ├── commands.py        # /add /remove /list /price /addgroup /quiet /history /stats ...
-│   └── models.py          # dataclasses tipadas
-├── tests/
-├── main.py
-├── config.py
-└── .env.example
-```
+Distribuído sob a licença [MIT](LICENSE).
+
+<div align="center">
+Feito por <a href="https://github.com/gabiliz">@gabiliz</a>
+</div>
